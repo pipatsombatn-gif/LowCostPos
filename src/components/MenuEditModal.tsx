@@ -2,10 +2,11 @@ import React, { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
 import { motion } from 'motion/react';
 import { cn } from '../lib/utils';
-import { menuImageSrc } from '../api/client';
+import { getMenuRecipe, menuImageSrc } from '../api/client';
+import type { InventoryItem } from '../api/client';
 import type { MenuItemWithOptions } from './MenuOptionsModal';
 
-const MENU_CATEGORIES = ['Main', 'Appetizer', 'Drink', 'Dessert'] as const;
+const MENU_CATEGORIES = ['Main', 'Appetizer', 'Drink', 'Dessert', 'Souvenir'] as const;
 
 function readFileAsDataUrl(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -22,16 +23,22 @@ export type MenuFormPayload = {
   category: string;
   imageDataUrl?: string;
   clearImage?: boolean;
+  /** สูตรวัตถุดิบต่อ 1 หน่วยขาย — บันทึกหลังสร้าง/แก้เมนู */
+  recipeLines?: { inventoryItemId: string; qtyPerUnit: number }[];
 };
+
+type RecipeDraftRow = { rowKey: string; inventoryItemId: string; qtyPerUnit: string };
 
 export const MenuEditModal: React.FC<{
   open: boolean;
   mode: 'create' | 'edit';
   item: MenuItemWithOptions | null;
+  /** รายการสต็อกสำหรับเลือกในสูตร — โหลดจาก API เมื่อเปิดแก้เมนู */
+  stockItems: InventoryItem[];
   onClose: () => void;
   onSubmit: (id: string | null, payload: MenuFormPayload) => Promise<void>;
   busy?: boolean;
-}> = ({ open, mode, item, onClose, onSubmit, busy = false }) => {
+}> = ({ open, mode, item, stockItems, onClose, onSubmit, busy = false }) => {
   const [name, setName] = useState('');
   const [price, setPrice] = useState('');
   const [category, setCategory] = useState<string>(MENU_CATEGORIES[0]);
@@ -39,6 +46,8 @@ export const MenuEditModal: React.FC<{
   const [pickedDataUrl, setPickedDataUrl] = useState<string | null>(null);
   const [clearImage, setClearImage] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
+  const [recipeDraft, setRecipeDraft] = useState<RecipeDraftRow[]>([]);
+  const [recipeLoading, setRecipeLoading] = useState(false);
 
   useEffect(() => {
     if (!open) return;
@@ -50,6 +59,20 @@ export const MenuEditModal: React.FC<{
       setPreview(item.imageUrl ? menuImageSrc(item.imageUrl) : null);
       setPickedDataUrl(null);
       setClearImage(false);
+      setRecipeLoading(true);
+      setRecipeDraft([]);
+      void getMenuRecipe(item.id)
+        .then((lines) => {
+          setRecipeDraft(
+            lines.map((l) => ({
+              rowKey: l.id,
+              inventoryItemId: l.inventoryItemId,
+              qtyPerUnit: String(l.qtyPerUnit),
+            }))
+          );
+        })
+        .catch(() => setRecipeDraft([]))
+        .finally(() => setRecipeLoading(false));
     } else {
       setName('');
       setPrice('');
@@ -57,6 +80,8 @@ export const MenuEditModal: React.FC<{
       setPreview(null);
       setPickedDataUrl(null);
       setClearImage(false);
+      setRecipeDraft([]);
+      setRecipeLoading(false);
     }
   }, [open, mode, item]);
 
@@ -77,7 +102,24 @@ export const MenuEditModal: React.FC<{
       setLocalError('ราคาไม่ถูกต้อง');
       return;
     }
-    const payload: MenuFormPayload = { name: n, price: p, category };
+    const seenInv = new Set<string>();
+    const recipeLines: { inventoryItemId: string; qtyPerUnit: number }[] = [];
+    for (const row of recipeDraft) {
+      const iid = row.inventoryItemId.trim();
+      if (!iid) continue;
+      const q = Number(row.qtyPerUnit);
+      if (Number.isNaN(q) || q <= 0) {
+        setLocalError('ปริมาณวัตถุดิบต้องมากกว่า 0');
+        return;
+      }
+      if (seenInv.has(iid)) {
+        setLocalError('ห้ามเลือกวัตถุดิบซ้ำในสูตร');
+        return;
+      }
+      seenInv.add(iid);
+      recipeLines.push({ inventoryItemId: iid, qtyPerUnit: q });
+    }
+    const payload: MenuFormPayload = { name: n, price: p, category, recipeLines };
     if (pickedDataUrl) payload.imageDataUrl = pickedDataUrl;
     if (mode === 'edit' && clearImage && !pickedDataUrl) payload.clearImage = true;
     try {
@@ -96,7 +138,7 @@ export const MenuEditModal: React.FC<{
       onClick={(ev) => ev.target === ev.currentTarget && !busy && onClose()}
     >
       <motion.div
-        className="relative w-full max-w-md overflow-hidden rounded-[28px] bg-white shadow-2xl"
+        className="relative max-h-[min(92vh,880px)] w-full max-w-lg overflow-y-auto rounded-[28px] bg-white shadow-2xl"
         initial={{ scale: 0.96, y: 12 }}
         animate={{ scale: 1, y: 0 }}
         onClick={(e) => e.stopPropagation()}
@@ -197,6 +239,100 @@ export const MenuEditModal: React.FC<{
                 <img src={displayImg} alt="" className="aspect-video w-full object-cover" />
               </div>
             )}
+
+            <div className="rounded-2xl border border-amber-200 bg-amber-50/50 p-4">
+              <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                <label className="text-xs font-bold uppercase text-amber-900">
+                  วัตถุดิบจากสต็อก (ต่อ 1 หน่วยขาย)
+                </label>
+                <button
+                  type="button"
+                  disabled={busy || stockItems.length === 0}
+                  onClick={() =>
+                    setRecipeDraft((prev) => [
+                      ...prev,
+                      {
+                        rowKey: `new-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+                        inventoryItemId: '',
+                        qtyPerUnit: '1',
+                      },
+                    ])
+                  }
+                  className="rounded-lg bg-amber-600 px-2 py-1 text-xs font-bold text-white disabled:opacity-40"
+                >
+                  + แถว
+                </button>
+              </div>
+              <p className="mb-3 text-[11px] text-amber-900/80">
+                เลือกจากรายการสต็อก — ขาย 1 ที่เมนูนี้จะหักสต็อกตามปริมาณที่ใส่ (ถ้าไม่ใส่สูตร ระบบยังใช้แบบเชื่อมจากหน้า Stock ได้)
+              </p>
+              {recipeLoading && mode === 'edit' && (
+                <p className="text-xs text-stone-500">กำลังโหลดสูตร…</p>
+              )}
+              {stockItems.length === 0 && !recipeLoading && (
+                <p className="text-xs text-stone-500">
+                  ยังไม่มีข้อมูลสต็อก — เปิดแท็บ Stock ครั้งหนึ่งหรือเพิ่มรายการสต็อกก่อน
+                </p>
+              )}
+              <ul className="space-y-2">
+                {recipeDraft.map((row) => (
+                  <li key={row.rowKey} className="flex flex-wrap items-end gap-2 rounded-xl bg-white p-2 shadow-sm">
+                    <div className="min-w-[140px] flex-1">
+                      <span className="mb-0.5 block text-[10px] font-bold text-stone-400">วัตถุดิบ</span>
+                      <select
+                        className="w-full rounded-lg border border-stone-200 px-2 py-2 text-sm"
+                        disabled={busy}
+                        value={row.inventoryItemId}
+                        onChange={(e) =>
+                          setRecipeDraft((prev) =>
+                            prev.map((r) =>
+                              r.rowKey === row.rowKey ? { ...r, inventoryItemId: e.target.value } : r
+                            )
+                          )
+                        }
+                      >
+                        <option value="">— เลือก —</option>
+                        {[...stockItems]
+                          .sort((a, b) => a.name.localeCompare(b.name, 'th'))
+                          .map((s) => (
+                            <option key={s.id} value={s.id}>
+                              {s.name} ({s.unit})
+                            </option>
+                          ))}
+                      </select>
+                    </div>
+                    <div className="w-24">
+                      <span className="mb-0.5 block text-[10px] font-bold text-stone-400">จำนวน/ขาย 1</span>
+                      <input
+                        type="number"
+                        min={0.0001}
+                        step="any"
+                        className="w-full rounded-lg border border-stone-200 px-2 py-2 text-sm font-mono"
+                        disabled={busy}
+                        value={row.qtyPerUnit}
+                        onChange={(e) =>
+                          setRecipeDraft((prev) =>
+                            prev.map((r) =>
+                              r.rowKey === row.rowKey ? { ...r, qtyPerUnit: e.target.value } : r
+                            )
+                          )
+                        }
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() =>
+                        setRecipeDraft((prev) => prev.filter((r) => r.rowKey !== row.rowKey))
+                      }
+                      className="rounded-lg px-2 py-2 text-xs font-bold text-red-600 hover:bg-red-50"
+                    >
+                      ลบ
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
           </div>
 
           {localError && <p className="mt-4 text-sm font-medium text-red-600">{localError}</p>}

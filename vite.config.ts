@@ -18,6 +18,11 @@ export default defineConfig(({mode}) => {
     server: {
       // HMR is disabled in AI Studio via DISABLE_HMR env var.
       hmr: process.env.DISABLE_HMR !== 'true',
+      /** บน Windows / network drive บางเครื่องไฟล์เปลี่ยนแล้วหน้าไม่อัปเดต — ตั้ง VITE_WATCH_POLL=1 เพื่อใช้ polling */
+      watch:
+        process.env.VITE_WATCH_POLL === '1'
+          ? { usePolling: true, interval: 800 }
+          : undefined,
       proxy: {
         '/api': {
           target: 'http://127.0.0.1:4000',

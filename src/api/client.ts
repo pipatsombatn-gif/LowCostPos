@@ -98,12 +98,33 @@ export async function getTables(): Promise<TableRow[]> {
 
 export async function patchTable(
   id: string,
-  body: { layoutX?: number; layoutY?: number; floor?: number }
+  body: Partial<{
+    layoutX: number;
+    layoutY: number;
+    floor: number;
+    name: string;
+    capacity: number;
+    zone: string;
+    status: string;
+  }>
 ): Promise<TableRow> {
   return apiFetch(`/tables/${encodeURIComponent(id)}`, {
     method: 'PATCH',
     body: JSON.stringify(body),
   });
+}
+
+export async function createTable(body: {
+  name: string;
+  capacity: number;
+  zone: string;
+  floor: number;
+}): Promise<TableRow> {
+  return apiFetch('/tables', { method: 'POST', body: JSON.stringify(body) });
+}
+
+export async function deleteTable(id: string): Promise<void> {
+  await apiFetch(`/tables/${encodeURIComponent(id)}`, { method: 'DELETE' });
 }
 
 export type FloorZone = {
@@ -155,15 +176,73 @@ export async function deleteFloorZone(id: string): Promise<void> {
   await apiFetch(`/floor-zones/${encodeURIComponent(id)}`, { method: 'DELETE' });
 }
 
+export type FloorBlockKind = 'counter' | 'walkway' | 'other';
+
+export type FloorBlock = {
+  id: string;
+  floor: number;
+  label: string;
+  kind: FloorBlockKind;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  sortOrder: number;
+};
+
+export async function getFloorBlocks(floor: 2 | 3): Promise<FloorBlock[]> {
+  return apiFetch(`/floor-blocks?floor=${floor}`);
+}
+
+export async function createFloorBlock(body: {
+  floor: 2 | 3;
+  kind?: FloorBlockKind;
+  label?: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  sortOrder?: number;
+}): Promise<FloorBlock> {
+  return apiFetch('/floor-blocks', { method: 'POST', body: JSON.stringify(body) });
+}
+
+export async function patchFloorBlock(
+  id: string,
+  body: Partial<{
+    label: string;
+    kind: FloorBlockKind;
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+    floor: number;
+    sortOrder: number;
+  }>
+): Promise<FloorBlock> {
+  return apiFetch(`/floor-blocks/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    body: JSON.stringify(body),
+  });
+}
+
+export async function deleteFloorBlock(id: string): Promise<void> {
+  await apiFetch(`/floor-blocks/${encodeURIComponent(id)}`, { method: 'DELETE' });
+}
+
 /** แปลง path รูปจาก API เป็น URL โหลดได้ในเบราว์เซอร์ (รองรับ proxy /menu-images และพอร์ต dev) */
-export function menuImageSrc(imageUrl: string | null | undefined): string {
+export function menuImageSrc(imageUrl: string | null | undefined, cacheEpoch?: number): string {
   if (!imageUrl) return '';
   if (imageUrl.startsWith('http://') || imageUrl.startsWith('https://') || imageUrl.startsWith('data:')) {
     return imageUrl;
   }
   const p = imageUrl.startsWith('/') ? imageUrl : `/${imageUrl}`;
   if (typeof window !== 'undefined') {
-    return `${window.location.origin}${p}`;
+    let url = `${window.location.origin}${p}`;
+    if (cacheEpoch != null && cacheEpoch > 0 && p.includes('/menu-images/')) {
+      url += `${url.includes('?') ? '&' : '?'}_v=${cacheEpoch}`;
+    }
+    return url;
   }
   return p;
 }
@@ -178,7 +257,11 @@ export type MenuRow = {
 };
 
 export async function getMenu(): Promise<MenuRow[]> {
-  return apiFetch('/menu');
+  const rows = await apiFetch<Record<string, unknown>[]>('/menu');
+  return rows.map((r) => ({
+    ...r,
+    imageUrl: (r.imageUrl ?? r.image_url) as string | null | undefined,
+  })) as MenuRow[];
 }
 
 export async function createMenu(body: {
@@ -208,6 +291,28 @@ export async function patchMenu(
   });
 }
 
+export type MenuRecipeLine = {
+  id: string;
+  inventoryItemId: string;
+  inventoryName: string;
+  unit: string;
+  qtyPerUnit: number;
+};
+
+export async function getMenuRecipe(menuId: string): Promise<MenuRecipeLine[]> {
+  return apiFetch(`/menu/${encodeURIComponent(menuId)}/recipe`);
+}
+
+export async function putMenuRecipe(
+  menuId: string,
+  body: { lines: { inventoryItemId: string; qtyPerUnit: number }[] }
+): Promise<MenuRecipeLine[]> {
+  return apiFetch(`/menu/${encodeURIComponent(menuId)}/recipe`, {
+    method: 'PUT',
+    body: JSON.stringify(body),
+  });
+}
+
 export async function getPromotions(): Promise<
   {
     id: string;
@@ -223,25 +328,138 @@ export async function getPromotions(): Promise<
   return apiFetch('/promotions');
 }
 
-export async function getOrders(limit = 40): Promise<
-  {
-    id: string;
-    tableId: string;
-    tableName?: string;
-    status: string;
-    items: unknown;
-    subtotal: number;
-    discount: number;
-    total: number;
-    paymentMethod?: string;
-    isMember?: boolean;
-    promotionApplied?: unknown;
-    createdAt: string | null;
-  }[]
-> {
+export type OrderRow = {
+  id: string;
+  tableId: string | null;
+  tableName?: string;
+  status: string;
+  items: unknown;
+  subtotal: number;
+  discount: number;
+  total: number;
+  paymentMethod?: string;
+  isMember?: boolean;
+  promotionApplied?: unknown;
+  /** หน้าร้าน / เดลิเวอรี */
+  orderChannel?: 'dine_in' | 'delivery';
+  createdAt: string | null;
+};
+
+export async function getOrders(limit = 40): Promise<OrderRow[]> {
   return apiFetch(`/orders?limit=${limit}`);
 }
 
-export async function createOrder(body: Record<string, unknown>): Promise<unknown> {
+export async function getOrder(id: string): Promise<OrderRow> {
+  return apiFetch(`/orders/${encodeURIComponent(id)}`);
+}
+
+export async function patchOrder(id: string, body: Record<string, unknown>): Promise<OrderRow> {
+  return apiFetch(`/orders/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    body: JSON.stringify(body),
+  });
+}
+
+export async function createOrder(body: Record<string, unknown>): Promise<OrderRow> {
   return apiFetch('/orders', { method: 'POST', body: JSON.stringify(body) });
+}
+
+export type InventoryItem = {
+  id: string;
+  name: string;
+  sku: string | null;
+  unit: string;
+  quantity: number;
+  reorderLevel: number;
+  costPerUnit: number | null;
+  menuItemId: string | null;
+  /** จำนวนที่หักจากสต็อกต่อ 1 หน่วยเมนูที่เชื่อม (ค่าเริ่มต้น 1) */
+  deductPerUnit: number;
+  notes: string;
+  updatedAt: string | null;
+  lowStock: boolean;
+};
+
+export type InventoryMovement = {
+  id: string;
+  itemId: string;
+  orderId?: string | null;
+  orderTableName?: string | null;
+  orderTotal?: number | null;
+  delta: number;
+  quantityAfter: number;
+  reason: string;
+  note: string;
+  createdAt: string | null;
+};
+
+export async function getInventory(): Promise<InventoryItem[]> {
+  return apiFetch('/inventory');
+}
+
+export async function createInventoryItem(body: {
+  name: string;
+  unit?: string;
+  sku?: string | null;
+  quantity?: number;
+  reorderLevel?: number;
+  costPerUnit?: number | null;
+  menuItemId?: string | null;
+  deductPerUnit?: number;
+  notes?: string;
+}): Promise<InventoryItem> {
+  return apiFetch('/inventory', { method: 'POST', body: JSON.stringify(body) });
+}
+
+export async function patchInventoryItem(
+  id: string,
+  body: Partial<{
+    name: string;
+    unit: string;
+    sku: string | null;
+    reorderLevel: number;
+    costPerUnit: number | null;
+    menuItemId: string | null;
+    deductPerUnit: number;
+    notes: string;
+  }>
+): Promise<InventoryItem> {
+  return apiFetch(`/inventory/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    body: JSON.stringify(body),
+  });
+}
+
+export async function deleteInventoryItem(id: string): Promise<void> {
+  await apiFetch(`/inventory/${encodeURIComponent(id)}`, { method: 'DELETE' });
+}
+
+export async function adjustInventoryStock(
+  id: string,
+  body: { delta: number; reason: string; note?: string }
+): Promise<InventoryItem> {
+  return apiFetch(`/inventory/${encodeURIComponent(id)}/adjust`, {
+    method: 'POST',
+    body: JSON.stringify(body),
+  });
+}
+
+export async function getInventoryMovements(id: string, limit = 40): Promise<InventoryMovement[]> {
+  return apiFetch(`/inventory/${encodeURIComponent(id)}/movements?limit=${limit}`);
+}
+
+export type ReportInsights = {
+  range: { from: string; to: string };
+  topMenus: { menuItemId: string; name: string; quantity: number; revenue: number }[];
+  ordersByHour: { hour: number; orderCount: number }[];
+  byChannel: {
+    dine_in: { orders: number; total: number };
+    delivery: { orders: number; total: number };
+  };
+  paidOrderCount: number;
+};
+
+export async function getReportInsights(params: { from: string; to: string }): Promise<ReportInsights> {
+  const q = new URLSearchParams({ from: params.from, to: params.to });
+  return apiFetch(`/reports/insights?${q}`);
 }

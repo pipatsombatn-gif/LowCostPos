@@ -38,6 +38,7 @@ CREATE TABLE IF NOT EXISTS pos_orders (
   is_member INTEGER DEFAULT 0,
   promotion_applied TEXT,
   cash_received REAL,
+  order_channel TEXT NOT NULL DEFAULT 'dine_in',
   created_at TEXT DEFAULT (datetime('now')),
   FOREIGN KEY (table_id) REFERENCES pos_tables(id)
 );
@@ -72,6 +73,51 @@ CREATE TABLE IF NOT EXISTS pos_floor_zones (
   height REAL NOT NULL,
   sort_order INTEGER DEFAULT 0
 );
+
+CREATE TABLE IF NOT EXISTS pos_floor_blocks (
+  id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))),
+  floor INTEGER NOT NULL DEFAULT 2,
+  label TEXT NOT NULL DEFAULT '',
+  kind TEXT NOT NULL DEFAULT 'counter',
+  x REAL NOT NULL,
+  y REAL NOT NULL,
+  width REAL NOT NULL,
+  height REAL NOT NULL,
+  sort_order INTEGER DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS pos_inventory_items (
+  id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))),
+  name TEXT NOT NULL,
+  sku TEXT,
+  unit TEXT NOT NULL DEFAULT 'pcs',
+  quantity REAL NOT NULL DEFAULT 0,
+  reorder_level REAL NOT NULL DEFAULT 0,
+  cost_per_unit REAL,
+  menu_item_id TEXT REFERENCES pos_menu(id) ON DELETE SET NULL,
+  deduct_per_unit REAL NOT NULL DEFAULT 1,
+  notes TEXT DEFAULT '',
+  updated_at TEXT DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS pos_inventory_movements (
+  id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))),
+  item_id TEXT NOT NULL REFERENCES pos_inventory_items(id) ON DELETE CASCADE,
+  delta REAL NOT NULL,
+  quantity_after REAL NOT NULL,
+  reason TEXT NOT NULL DEFAULT 'adjustment',
+  note TEXT DEFAULT '',
+  order_id TEXT REFERENCES pos_orders(id) ON DELETE SET NULL,
+  created_at TEXT DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS pos_menu_recipe_lines (
+  id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))),
+  menu_item_id TEXT NOT NULL REFERENCES pos_menu(id) ON DELETE CASCADE,
+  inventory_item_id TEXT NOT NULL REFERENCES pos_inventory_items(id) ON DELETE CASCADE,
+  qty_per_unit REAL NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_menu_recipe_menu_inv ON pos_menu_recipe_lines (menu_item_id, inventory_item_id);
 `;
 
 function runQuery(db: DatabaseSync, sql: string, params: unknown[] = []): QueryResult {

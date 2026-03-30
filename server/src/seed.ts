@@ -1,6 +1,13 @@
 import bcrypt from 'bcryptjs';
 import type { Db } from './dbTypes.js';
 
+const SOUVENIR_MENU = [
+  { name: 'เสื้อยืดที่ระลึก Croco Hill', price: 290 },
+  { name: 'กระเป๋าผ้า', price: 180 },
+  { name: 'พวงกุญแจโลโก้', price: 120 },
+  { name: 'แก้วน้ำที่ระลึก', price: 220 },
+] as const;
+
 export async function seedIfEmpty(db: Db, isSqlite: boolean) {
   const countSql = isSqlite
     ? 'SELECT COUNT(*) AS c FROM pos_users'
@@ -88,6 +95,12 @@ export async function seedIfEmpty(db: Db, isSqlite: boolean) {
     { name: 'Mango Sticky Rice', price: 95, category: 'Dessert', options: null },
     { name: 'Iced Tea', price: 35, category: 'Drink', options: null },
     { name: 'Singha Beer', price: 80, category: 'Drink', options: null },
+    ...SOUVENIR_MENU.map((m) => ({
+      name: m.name,
+      price: m.price,
+      category: 'Souvenir' as const,
+      options: null,
+    })),
   ];
 
   for (const m of menu) {
@@ -143,6 +156,27 @@ export async function seedIfEmpty(db: Db, isSqlite: boolean) {
         [p.name, p.type, p.value, p.active, p.member_only, p.time_windows, p.days_of_week]
       );
     }
+  }
+}
+
+/**
+ * เพิ่มรายการ Souvenir ทีละชื่อถ้ายังไม่มี (idempotent — รันทุกครั้งตอนสตาร์ท API)
+ * แก้กรณี DB เดิม / image API เก่า ที่ยังไม่มีหมวดนี้ หรือนับหมวดผิดพลาด
+ */
+export async function seedSouvenirMenuIfEmpty(db: Db, isSqlite: boolean) {
+  for (const m of SOUVENIR_MENU) {
+    const checkSql = isSqlite
+      ? `SELECT 1 AS x FROM pos_menu WHERE name = $1 LIMIT 1`
+      : `SELECT 1 AS x FROM pos_menu WHERE name = $1 LIMIT 1`;
+    const { rows } = await db.query(checkSql, [m.name]);
+    if (rows[0]) continue;
+
+    await db.query(
+      isSqlite
+        ? `INSERT INTO pos_menu (name, price, category, options) VALUES ($1,$2,'Souvenir',NULL)`
+        : `INSERT INTO pos_menu (name, price, category, options) VALUES ($1,$2,'Souvenir',NULL)`,
+      [m.name, m.price]
+    );
   }
 }
 

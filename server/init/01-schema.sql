@@ -33,6 +33,7 @@ CREATE TABLE pos_orders (
   is_member BOOLEAN DEFAULT false,
   promotion_applied JSONB,
   cash_received NUMERIC(14, 2),
+  order_channel VARCHAR(24) NOT NULL DEFAULT 'dine_in',
   created_at TIMESTAMPTZ DEFAULT now()
 );
 
