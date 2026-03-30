@@ -1,0 +1,5 @@
+{
+  "name": "Croco Hill POS",
+  "description": "Internal POS system with table management, menu options, and PromptPay integration optimized for tablet use.",
+  "requestFramePermissions": []
+}

@@ -1,0 +1,19 @@
+# เฉพาะ Postgres สำหรับ dev บนเครื่อง (ไม่ต้อง build API/Web ใน Docker)
+# รัน: docker compose -f docker-compose.dev-db.yml up -d
+# จากนั้น: npm run dev:stack   (API + Vite พร้อมกัน)
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: pos
+      POSTGRES_PASSWORD: pos
+      POSTGRES_DB: croco_pos
+    ports:
+      - '5432:5432'
+    volumes:
+      - ./server/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U pos -d croco_pos']
+      interval: 3s
+      timeout: 5s
+      retries: 10
